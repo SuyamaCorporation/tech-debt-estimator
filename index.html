@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>テクニカルデット 見積もりツール</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-950 text-white min-h-screen flex flex-col items-center p-4">
+<h1 class="text-2xl font-bold mt-4 mb-1">テクニカルデット 見積もりツール</h1>
+<p class="text-gray-400 text-sm mb-4">SQALE風スコアで技術的負債を時間換算・レーダーチャート表示</p>
+
+<div class="w-full max-w-3xl flex flex-col md:flex-row gap-6">
+  <div class="flex-1">
+    <div class="bg-gray-800 rounded-xl p-4 mb-4 space-y-4">
+      <h2 class="font-bold text-yellow-400">プロジェクト情報</h2>
+
+      <div>
+        <label class="text-sm text-gray-300 block mb-1">ファイル数: <span id="filesVal">100</span></label>
+        <input type="range" id="files" min="1" max="1000" value="100" class="accent-blue-400 w-full" aria-label="ファイル数">
+      </div>
+      <div>
+        <label class="text-sm text-gray-300 block mb-1">平均循環複雑度: <span id="complexityVal">5</span></label>
+        <input type="range" id="complexity" min="1" max="30" value="5" class="accent-orange-400 w-full" aria-label="平均循環複雑度">
+      </div>
+      <div>
+        <label class="text-sm text-gray-300 block mb-1">テストカバレッジ: <span id="coverageVal">60</span>%</label>
+        <input type="range" id="coverage" min="0" max="100" value="60" class="accent-green-400 w-full" aria-label="テストカバレッジ">
+      </div>
+      <div>
+        <label class="text-sm text-gray-300 block mb-1">ドキュメント充実度: <span id="docsVal">50</span>%</label>
+        <input type="range" id="docs" min="0" max="100" value="50" class="accent-purple-400 w-full" aria-label="ドキュメント充実度">
+      </div>
+      <div>
+        <label class="text-sm text-gray-300 block mb-1">重複コード率: <span id="dupVal">10</span>%</label>
+        <input type="range" id="dup" min="0" max="50" value="10" class="accent-red-400 w-full" aria-label="重複コード率">
+      </div>
+      <div>
+        <label class="text-sm text-gray-300 block mb-1">依存関係の陳腐化: <span id="depsVal">20</span>%</label>
+        <input type="range" id="deps" min="0" max="100" value="20" class="accent-yellow-400 w-full" aria-label="依存関係の陳腐化">
+      </div>
+    </div>
+  </div>
+
+  <div class="flex-1">
+    <div class="bg-gray-800 rounded-xl p-4 mb-4">
+      <h2 class="font-bold text-blue-400 mb-3">スコア</h2>
+      <div class="grid grid-cols-2 gap-3 text-sm mb-4">
+        <div class="bg-gray-900 rounded-lg p-3 text-center">
+          <div class="text-gray-400 text-xs mb-1">テクニカルデット指数</div>
+          <div id="tdRatio" class="text-3xl font-bold text-yellow-400"></div>
+        </div>
+        <div class="bg-gray-900 rounded-lg p-3 text-center">
+          <div class="text-gray-400 text-xs mb-1">返済推定時間</div>
+          <div id="tdHours" class="text-3xl font-bold text-red-400"></div>
+        </div>
+      </div>
+
+      <div id="categoryScores" class="space-y-2 text-sm mb-4"></div>
+
+      <canvas id="radarCanvas" width="300" height="260" class="mx-auto block" role="img" aria-label="テクニカルデットレーダーチャート"></canvas>
+    </div>
+
+    <div id="recommendation" class="bg-gray-800 rounded-xl p-4 text-sm">
+      <h3 class="font-bold text-green-400 mb-2">改善優先度</h3>
+      <div id="recList" class="space-y-1 text-xs text-gray-300"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+function calc() {
+  const files = parseInt(document.getElementById('files').value);
+  const complexity = parseInt(document.getElementById('complexity').value);
+  const coverage = parseInt(document.getElementById('coverage').value);
+  const docs = parseInt(document.getElementById('docs').value);
+  const dup = parseInt(document.getElementById('dup').value);
+  const deps = parseInt(document.getElementById('deps').value);
+
+  // Update labels
+  document.getElementById('filesVal').textContent = files;
+  document.getElementById('complexityVal').textContent = complexity;
+  document.getElementById('coverageVal').textContent = coverage;
+  document.getElementById('docsVal').textContent = docs;
+  document.getElementById('dupVal').textContent = dup;
+  document.getElementById('depsVal').textContent = deps;
+
+  // Category scores (0-100, higher = more debt)
+  const categories = [
+    { name: '複雑度', score: Math.min(100, (complexity - 1) / 29 * 100), color: '#f97316' },
+    { name: 'テスト', score: Math.max(0, 100 - coverage), color: '#22c55e' },
+    { name: 'ドキュメント', score: Math.max(0, 100 - docs), color: '#a855f7' },
+    { name: '重複', score: Math.min(100, dup * 2), color: '#ef4444' },
+    { name: '依存関係', score: Math.min(100, deps), color: '#eab308' },
+    { name: 'スケール', score: Math.min(100, (files / 1000) * 100), color: '#3b82f6' },
+  ];
+
+  const avgScore = categories.reduce((s, c) => s + c.score, 0) / categories.length;
+  const baseHoursPerFile = 0.5;
+  const tdHours = Math.round(files * baseHoursPerFile * (avgScore / 100) * 2);
+  const tdRatio = (avgScore / 100 * 50).toFixed(1) + '%';
+
+  document.getElementById('tdRatio').textContent = tdRatio;
+  document.getElementById('tdHours').textContent = tdHours < 1000 ? tdHours + 'h' : (tdHours / 160).toFixed(0) + '人月';
+
+  // Category scores bars
+  const catEl = document.getElementById('categoryScores');
+  catEl.innerHTML = categories.map(c => `
+    <div>
+      <div class="flex justify-between text-xs mb-0.5"><span>${c.name}</span><span style="color:${c.color}">${Math.round(c.score)}</span></div>
+      <div class="w-full bg-gray-700 rounded-full h-2">
+        <div class="h-2 rounded-full transition-all" style="width:${c.score}%;background:${c.color}"></div>
+      </div>
+    </div>
+  `).join('');
+
+  // Radar chart
+  drawRadar(categories);
+
+  // Recommendations
+  const sorted = [...categories].sort((a, b) => b.score - a.score);
+  const recItems = {
+    '複雑度': 'メソッドを小さく分割し、循環複雑度10以下を目標にリファクタリング',
+    'テスト': 'テストカバレッジ80%以上を目標に単体テストを追加',
+    'ドキュメント': 'APIドキュメント・READMEの整備とコメントの追加',
+    '重複': 'DRY原則に基づき重複コードを共通モジュールに抽出',
+    '依存関係': 'パッケージの定期更新とセキュリティパッチの適用',
+    'スケール': 'モジュール分割・マイクロサービス化の検討',
+  };
+  document.getElementById('recList').innerHTML = sorted.slice(0, 3).map((c, i) =>
+    `<div class="flex gap-2"><span class="text-yellow-400 font-bold">${i+1}.</span><div><span class="font-bold" style="color:${c.color}">${c.name}</span>: ${recItems[c.name]}</div></div>`
+  ).join('');
+}
+
+function drawRadar(categories) {
+  const canvas = document.getElementById('radarCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const cx = W / 2, cy = H / 2 + 10;
+  const R = Math.min(W, H) / 2 - 30;
+  const N = categories.length;
+
+  // Grid
+  [20, 40, 60, 80, 100].forEach(v => {
+    ctx.beginPath();
+    for (let i = 0; i < N; i++) {
+      const angle = (i / N) * Math.PI * 2 - Math.PI / 2;
+      const r = (v / 100) * R;
+      const x = cx + Math.cos(angle) * r, y = cy + Math.sin(angle) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = '#374151'; ctx.lineWidth = 0.5; ctx.stroke();
+  });
+
+  // Axes and labels
+  for (let i = 0; i < N; i++) {
+    const angle = (i / N) * Math.PI * 2 - Math.PI / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(angle) * R, cy + Math.sin(angle) * R);
+    ctx.strokeStyle = '#4b5563'; ctx.lineWidth = 1; ctx.stroke();
+
+    const lx = cx + Math.cos(angle) * (R + 18), ly = cy + Math.sin(angle) * (R + 18);
+    ctx.fillStyle = categories[i].color; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(categories[i].name, lx, ly + 4);
+  }
+
+  // Data polygon
+  ctx.beginPath();
+  categories.forEach((c, i) => {
+    const angle = (i / N) * Math.PI * 2 - Math.PI / 2;
+    const r = (c.score / 100) * R;
+    const x = cx + Math.cos(angle) * r, y = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(239,68,68,0.25)'; ctx.fill();
+  ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.stroke();
+}
+
+['files','complexity','coverage','docs','dup','deps'].forEach(id => {
+  document.getElementById(id).addEventListener('input', calc);
+});
+
+calc();
+</script>
+</body>
+</html>
